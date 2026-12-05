@@ -11,13 +11,15 @@ Self-use build of upstream [Shahfarzane/appshots](https://github.com/Shahfarzane
 ```sh
 gh run download -R Dongmayyys/appshots -n Appshots-<sha> -D /tmp/appshots-build
 ditto -x -k /tmp/appshots-build/Appshots.zip /tmp/appshots-build
-codesign --force --sign - -r='designated => identifier "ceo.nerd.appshots.cli"' \
+codesign --force --sign - --identifier ceo.nerd.appshots.cli \
+  -r='designated => identifier "ceo.nerd.appshots.cli"' \
   /tmp/appshots-build/Appshots.app/Contents/Helpers/appshotsctl
 codesign --force --sign - -r='designated => identifier "ceo.nerd.appshots"' \
   /tmp/appshots-build/Appshots.app
 ```
 
-Quit Appshots, replace `/Applications/Appshots.app`, launch it. The designated requirement pins
+Quit Appshots, move the old `/Applications/Appshots.app` to the Trash, copy the new one in, launch
+it. The designated requirement pins
 the TCC identity to the bundle id, so Accessibility and Screen Recording survive rebuilds; the
 first install over the official Developer ID build needs them granted once more.
 
