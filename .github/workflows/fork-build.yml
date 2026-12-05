@@ -1,0 +1,32 @@
+name: Fork build
+
+# Builds the self-use Appshots.app for this fork (no Developer ID, no release channel).
+# The bundle is re-signed locally after download; see FORK.md.
+on:
+  push:
+    branches: [fork/build]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test
+        run: swift test
+
+      - name: Build app
+        env:
+          SPARKLE_FEED_URL: https://github.com/${{ github.repository }}/releases/latest/download/appcast.xml
+        run: scripts/build-app.sh release
+
+      - name: Package
+        run: ditto -c -k --keepParent .build/Appshots.app Appshots.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Appshots-${{ github.sha }}
+          path: Appshots.zip
+          retention-days: 30
