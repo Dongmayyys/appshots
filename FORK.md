@@ -19,9 +19,9 @@ codesign --force --sign - -r='designated => identifier "ceo.nerd.appshots"' \
 ```
 
 Quit Appshots, move the old `/Applications/Appshots.app` to the Trash, copy the new one in, launch
-it. The designated requirement pins
-the TCC identity to the bundle id, so Accessibility and Screen Recording survive rebuilds; the
-first install over the official Developer ID build needs them granted once more.
+it. The designated requirement pins the TCC identity to the bundle id, so Accessibility and Screen
+Recording survive rebuilds; the first install over the official Developer ID build needs them
+granted once more.
 
 ## Updates
 
