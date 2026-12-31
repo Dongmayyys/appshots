@@ -1,16 +1,6 @@
 import AppKit
 
-/// Sends the just-captured appshot to another app ("send to Claude Desktop"):
-/// activates the target — launching it when needed — waits for it to become
-/// frontmost, and pastes the capture into its composer via synthesized Cmd+V.
-///
-/// The paste is deliberately **not** the full `<appshot>` markup (a wall of
-/// AX-tree text in a chat input): it is two quick pastes — the screenshot as
-/// an image, then one short reference line naming the capture id and its
-/// `appshot.md` path — so the composer shows a thumbnail plus one line, and an
-/// agent pulls the full context via the appshots MCP server or the file path
-/// only when it needs it. The general pasteboard is restored to the standard
-/// full-markup copy afterwards.
+/// 自选目标一次粘贴文件；Claude Desktop 保留图片和本机引用的两次粘贴。
 ///
 /// Posting the keystrokes rides the Accessibility grant that capture already
 /// requires. Best-effort by design: a target that cannot be activated logs and
@@ -46,6 +36,16 @@ public enum PostCaptureSender {
         try? await Task.sleep(for: .milliseconds(350))
 
         let pasteboard = NSPasteboard.general
+        if usesAttachments(for: bundleID) {
+            // 激活后用户可能又切走了；不要把文件贴进别的应用。
+            guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleID,
+                  pasteAttachments(for: record, to: pasteboard, paste: postCommandV) else {
+                AppLog.capture.error("post-capture send: attachment handoff skipped")
+                return
+            }
+            return
+        }
+
         let screenshot = image ?? record.screenshotURL.flatMap { NSImage(contentsOf: $0) }
 
         if let screenshot {
@@ -65,6 +65,67 @@ public enum PostCaptureSender {
         // screenshot), not the transient send payload.
         PasteboardWriter.copyAppshotMarkup(for: record, image: screenshot)
         AppLog.capture.notice("post-capture send: pasted appshot \(record.id, privacy: .public) into \(bundleID, privacy: .public)")
+    }
+
+    static func usesAttachments(for bundleID: String) -> Bool {
+        bundleID != claudeDesktopBundleID
+    }
+
+    static func pasteAttachments(for record: AppshotRecord, to pasteboard: NSPasteboard, paste: () -> Void) -> Bool {
+        let files = attachmentURLs(for: record)
+        guard !files.isEmpty else { return false }
+        pasteboard.clearContents()
+        guard pasteboard.writeObjects(files.map { $0 as NSURL }) else { return false }
+        // 目标可能异步读文件。保留文件列表，也便于用户手动重试。
+        paste()
+        return true
+    }
+
+    // 文件跟随本次采集一起清理，不修改原始截图及 MCP 使用的 appshot.md。
+    private static func attachmentURLs(for record: AppshotRecord) -> [URL] {
+        let manager = FileManager.default
+        let folder = record.directoryURL.appendingPathComponent("attachments", isDirectory: true)
+        let name = record.fileBaseName.replacingOccurrences(of: "/", with: "-")
+        let base = folder.appendingPathComponent("\(name)-\(record.captureNumber)")
+        let png = base.appendingPathExtension("png")
+        let md = base.appendingPathExtension("md")
+        var files: [URL] = []
+        do {
+            try manager.createDirectory(at: folder, withIntermediateDirectories: false)
+        } catch let error as CocoaError where error.code == .fileWriteFileExists {
+            // 同一次采集再次发送时复用目录。
+        } catch {
+            AppLog.capture.error("post-capture send: cannot prepare attachment directory")
+            return []
+        }
+        if let source = record.screenshotURL, manager.isReadableFile(atPath: source.path) {
+            do {
+                if !manager.fileExists(atPath: png.path) {
+                    try manager.copyItem(at: source, to: png)
+                }
+                files.append(png)
+            } catch {
+                AppLog.capture.error("post-capture send: cannot copy screenshot")
+            }
+        }
+        if var text = try? String(contentsOf: record.appshotTextURL, encoding: .utf8),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // 仅改首个标签的图片名，窗口正文中同名字符串照原样保留。
+            if let end = text.firstIndex(of: ">"),
+               let range = text[..<end].range(of: #" image="screenshot.png""#) {
+                let attribute = files.isEmpty ? "" : #" image="\#(AppshotPromptCodec.xmlEscaped(png.lastPathComponent))""#
+                text.replaceSubrange(range, with: attribute)
+            }
+            // 窗口正文可能本身就显示路径，不改写用户看到的内容。
+            text += "\n\nLocal paths shown in the window refer to the capture device, not the receiving device.\n"
+            do {
+                try text.write(to: md, atomically: true, encoding: .utf8)
+                files.append(md)
+            } catch {
+                AppLog.capture.error("post-capture send: cannot write window text")
+            }
+        }
+        return files
     }
 
     /// The one-line composer reference: the capture id (resolvable through the

@@ -420,9 +420,7 @@ final class AppshotsModel {
                     )
                     self.refreshPermissions()
                     NSApp.requestUserAttention(.informationalRequest)
-                    // Codex-style handoff: with a target configured, activate it
-                    // and paste the screenshot + a one-line reference into its
-                    // composer.
+                    // 发送方式由目标应用决定。
                     if let sendTarget = self.postCaptureSendTarget {
                         Task {
                             await PostCaptureSender.send(

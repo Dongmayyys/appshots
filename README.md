@@ -157,7 +157,7 @@ appshotsctl onboarding status             # Accessibility + Screen Recording + o
 
 Config keys: `triggerKey`, `captureSound`, `copyOnCapture`, `onboardingCompleted`, `startupMode`, `autoUpdate`, `showInDock`, `mcpDefaultScope`, `mcpLastProjectDirectory`, `postCaptureSendTarget`.
 
-`postCaptureSendTarget` is the Codex-style composer handoff: set it to an app's bundle id (e.g. `com.anthropic.claudefordesktop` for Claude Desktop) and every capture from the menu-bar app or the daemon (not the one-shot CLI) activates the app and pastes the screenshot plus a one-line reference (`Attached appshot <id>. Full context: …/appshot.md`) into its input box — not the full AX-tree markup, which an agent fetches via the MCP tools or the file path when it needs it. The clipboard is left holding the standard full-markup copy afterwards. Also configurable in the GUI under Settings → General → "Send capture to". Empty disables it.
+`postCaptureSendTarget` selects the app activated after a menu-bar or daemon capture (not the one-shot CLI). Set its bundle ID or choose Settings → General → Send to. Empty disables sending. Claude Desktop (`com.anthropic.claudefordesktop`) receives the image, then a one-line local reference, and the clipboard returns to full markup plus image. Other apps receive one paste of the available PNG and Markdown files. These files remain on the clipboard for retry and are stored under the capture’s `attachments/` directory until the capture is deleted. Focus a composer that supports file paste; Appshots cannot confirm receipt.
 
 Exit codes are `0` (ok), `1` (failure), and `2` (usage error / not found).
 

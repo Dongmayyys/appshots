@@ -168,7 +168,7 @@ public enum AppshotPromptCodec {
         return text.substring(with: range)
     }
 
-    private static func xmlEscaped(_ value: String) -> String {
+    static func xmlEscaped(_ value: String) -> String {
         value
             .replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "\"", with: "&quot;")

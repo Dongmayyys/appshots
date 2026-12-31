@@ -1,4 +1,5 @@
 @testable import AppshotsCore
+import AppKit
 import CoreGraphics
 import Foundation
 import Testing
@@ -93,6 +94,61 @@ struct AppshotStoreTests {
         #expect(line == "Attached appshot \(record.id). Full context: \(record.appshotTextPath)")
         // One line only: the composer paste must never turn into a text wall.
         #expect(line.contains("\n") == false)
+    }
+
+    @Test @MainActor func attachmentPaste() throws {
+        #expect(!PostCaptureSender.usesAttachments(for: "com.anthropic.claudefordesktop"))
+        #expect(PostCaptureSender.usesAttachments(for: "com.example.composer"))
+        let rootURL = temporaryRootURL()
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        let source = rootURL.appendingPathComponent("source.png")
+        try tinyPNGData().write(to: source)
+        var snapshot = metadata()
+        snapshot.screenshotPath = source.path
+        let record = try AppshotStore(rootURL: rootURL).save(
+            target: FrontmostAppTarget(name: "Safari", bundleID: "com.apple.Safari", pid: 42),
+            output: CaptureOutput(text: "button Open\nScreenshot: \(source.path)", metadata: snapshot)
+        )
+        let board = NSPasteboard(name: .init("test-\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        var pastes = 0
+        func send(_ item: AppshotRecord) -> Bool {
+            PostCaptureSender.pasteAttachments(for: item, to: board) { pastes += 1 }
+        }
+        func urls() -> [URL] {
+            board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        }
+        let base = "Safari-\(record.captureNumber)"
+        #expect(send(record))
+        #expect(pastes == 1)
+        let files = urls()
+        #expect(files.map(\.lastPathComponent) == ["\(base).png", "\(base).md"])
+        let png = try #require(files.first)
+        let md = try #require(files.last)
+        let bytes = try Data(contentsOf: png)
+        #expect(bytes == tinyPNGData())
+        let text = try String(contentsOf: md, encoding: .utf8)
+        #expect(text.contains("button Open"))
+        #expect(text.contains("image=\"\(base).png\""))
+        #expect(!text.contains(rootURL.path))
+        #expect(text.contains("capture device"))
+        let original = try String(contentsOf: record.appshotTextURL, encoding: .utf8)
+        #expect(original.contains("image=\"screenshot.png\""))
+
+        var partial = record
+        partial.screenshotPath = nil
+        #expect(send(partial))
+        #expect(urls().map(\.pathExtension) == ["md"])
+        let textOnly = try String(contentsOf: md, encoding: .utf8)
+        #expect(!textOnly.contains(" image="))
+        try FileManager.default.removeItem(at: record.appshotTextURL)
+        #expect(send(record))
+        #expect(urls().map(\.pathExtension) == ["png"])
+        let previous = board.changeCount
+        #expect(!send(partial))
+        #expect(board.changeCount == previous)
+        #expect(pastes == 3)
     }
 
     @Test func `Save persists metrics when recorder is supplied`() throws {
