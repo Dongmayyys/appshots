@@ -115,9 +115,10 @@ public enum PostCaptureSender {
         case left = "target lost focus"
     }
 
-    static func waitForFocus(frontmost: () -> Bool, sample: () async -> Bool) async -> FocusResult {
+    static func waitForFocus(limit: Duration = .milliseconds(350), frontmost: () -> Bool,
+                             sample: () async -> Bool) async -> FocusResult {
         let start = ContinuousClock.now
-        let deadline = start + .milliseconds(350)
+        let deadline = start + limit
         // 刚激活时 Chromium 可能还报告旧焦点。先等 60 ms，再跨三次采样确认同一元素。
         var next = start + .milliseconds(60)
         while next < deadline {

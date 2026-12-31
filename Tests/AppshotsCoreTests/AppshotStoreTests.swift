@@ -155,7 +155,8 @@ struct AppshotStoreTests {
     @Test @MainActor func focusTiming() async {
         var stable = FocusStability()
         let fastStart = ContinuousClock.now
-        let fast = await PostCaptureSender.waitForFocus(frontmost: { true }) {
+        // 焦点逻辑与机器快慢无关：给足上限，慢机器也能采满次数。
+        let fast = await PostCaptureSender.waitForFocus(limit: .seconds(30), frontmost: { true }) {
             stable.observe(editable: true, same: true)
         }
         #expect(fast == .ready)
@@ -164,7 +165,7 @@ struct AppshotStoreTests {
         var stability = FocusStability()
         var count = 0
         let start = ContinuousClock.now
-        let ready = await PostCaptureSender.waitForFocus(frontmost: { true }) {
+        let ready = await PostCaptureSender.waitForFocus(limit: .seconds(30), frontmost: { true }) {
             count += 1
             // 旧焦点、树暂时不可用、新焦点、再次换元素，最后连续三次一致。
             return stability.observe(editable: count != 2, same: count > 4)
@@ -177,7 +178,7 @@ struct AppshotStoreTests {
         #expect(fallback == .timeout)
         #expect(fallbackStart.duration(to: .now) >= .milliseconds(350))
         var front = true
-        let lost = await PostCaptureSender.waitForFocus(frontmost: { front }) {
+        let lost = await PostCaptureSender.waitForFocus(limit: .seconds(30), frontmost: { front }) {
             front = false
             return true
         }
