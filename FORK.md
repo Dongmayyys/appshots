@@ -3,9 +3,10 @@
 Self-use build of upstream [Shahfarzane/appshots](https://github.com/Shahfarzane/appshots).
 
 - `perf/app-icon-single-rep`: the fix, offered upstream as a PR.
-- `fork/build`: that fix plus this file and `.github/workflows/fork-build.yml`. Every push builds
+- `feat/single-paste` (merged): custom send targets get the screenshot and window text as two files in
+  one paste, sent before the capture animation. Claude Desktop keeps the upstream two-step paste.
+- `fork/build`: both of the above plus this file and `.github/workflows/fork-build.yml`. Every push builds
   `Appshots.app` on a GitHub macOS runner (local Xcode not needed) and uploads it as an artifact.
-- `feat/single-paste`: pushes also run Fork build (tests + app artifact only).
 
 ## Install a build
 

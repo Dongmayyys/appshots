@@ -4,7 +4,7 @@ name: Fork build
 # The bundle is re-signed locally after download; see FORK.md.
 on:
   push:
-    branches: [fork/build, feat/single-paste]
+    branches: [fork/build]
   workflow_dispatch:
 
 jobs:
