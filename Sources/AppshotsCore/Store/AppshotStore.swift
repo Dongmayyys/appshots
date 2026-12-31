@@ -161,6 +161,18 @@ public struct AppshotStore: Sendable {
         try data.write(to: metricsURL, options: .atomic)
     }
 
+    // 粘贴后一次落盘，避免每个焦点事件都读写指标文件。
+    func appendSendMetrics(for record: AppshotRecord, events: [(String, Date)]) throws {
+        guard let url = record.captureMetricsURL else { return }
+        var metrics = try captureMetrics(for: record)
+        for (name, date) in events.sorted(by: { $0.1 < $1.1 }) {
+            metrics.phases.append(CapturePhaseMetric(
+                name: name, startedAtOffsetMs: max(0, date.timeIntervalSince(metrics.startedAt) * 1000), durationMs: 0
+            ))
+        }
+        try jsonEncoder().encode(metrics).write(to: url, options: .atomic)
+    }
+
     public func completedEvent(
         for record: AppshotRecord,
         requestID: String? = nil,

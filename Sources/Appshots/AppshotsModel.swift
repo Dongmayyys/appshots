@@ -374,8 +374,16 @@ final class AppshotsModel {
         statusMessage = "Capturing \(target.name)..."
         AppLog.capture.notice("capture requested app=\(target.name, privacy: .public) bundle=\(target.bundleID, privacy: .public)")
 
+        // 在按键时固定发送模式，避免采集中改设置导致两条路径都写剪贴板。
+        let sendTarget = postCaptureSendTarget
         Task.detached(priority: .userInitiated) {
             do {
+                if let sendTarget, PostCaptureSender.usesAttachments(for: sendTarget) {
+                    // 不订阅提前到达的截图事件：它会在主线程启动动画并同步准备音效。
+                    let record = try AppshotCaptureService.capture(target: target)
+                    await self.sendBeforeFeedback(record, to: sendTarget)
+                    return
+                }
                 let record = try AppshotCaptureService.captureWithEventHandler(target: target) { event in
                     Task { @MainActor in
                         self.applyCaptureEvent(event, target: target)
@@ -421,7 +429,7 @@ final class AppshotsModel {
                     self.refreshPermissions()
                     NSApp.requestUserAttention(.informationalRequest)
                     // 发送方式由目标应用决定。
-                    if let sendTarget = self.postCaptureSendTarget {
+                    if let sendTarget, sendTarget == self.postCaptureSendTarget {
                         Task {
                             await PostCaptureSender.send(
                                 record: record,
@@ -442,6 +450,25 @@ final class AppshotsModel {
                 }
             }
         }
+    }
+
+    private func sendBeforeFeedback(_ record: AppshotRecord, to bundleID: String) async {
+        pendingCapture = nil
+        isCapturing = false
+        statusMessage = "Captured \(record.appName)"
+        if postCaptureSendTarget == bundleID {
+            await PostCaptureSender.send(record: record, toBundleID: bundleID)
+        }
+
+        // 此后不再写剪贴板，也不清除下一次采集的状态。
+        let insertStart = Date()
+        insertRecentCapture(record)
+        try? store.appendMetricPhase(for: record, name: "UI insert", durationMs: -insertStart.timeIntervalSinceNow * 1000)
+        let animationStart = Date()
+        playCaptureAnimation?(record, nil)
+        try? store.appendMetricPhase(for: record, name: "animation setup", durationMs: -animationStart.timeIntervalSinceNow * 1000)
+        refreshPermissions()
+        NSApp.requestUserAttention(.informationalRequest)
     }
 
     private func applyCaptureEvent(_ event: AppshotCaptureEvent, target: FrontmostAppTarget) {

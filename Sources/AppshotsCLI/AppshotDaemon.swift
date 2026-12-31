@@ -99,8 +99,10 @@ enum AppshotDaemon {
     private static func performCapture() {
         do {
             let record = try AppshotCaptureService.captureFrontmostApplication()
-            // The send flow ends by restoring the standard clipboard copy, so a
-            // configured target implies the copy even when copyOnCapture is off.
+            if let target = postCaptureSendTarget, PostCaptureSender.usesAttachments(for: target) {
+                Task { await PostCaptureSender.send(record: record, toBundleID: target) }
+                return
+            }
             let copied = copyOnCapture || postCaptureSendTarget != nil
             if copied {
                 PasteboardWriter.copyAppshotMarkup(for: record)

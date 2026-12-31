@@ -114,7 +114,8 @@ struct AppshotStoreTests {
         defer { board.releaseGlobally() }
         var pastes = 0
         func send(_ item: AppshotRecord) -> Bool {
-            PostCaptureSender.pasteAttachments(for: item, to: board) { pastes += 1 }
+            PostCaptureSender.pasteAttachments(PostCaptureSender.attachmentURLs(for: item), to: board,
+                                               frontmost: { true }) { pastes += 1; return true }
         }
         func urls() -> [URL] {
             board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
@@ -149,6 +150,87 @@ struct AppshotStoreTests {
         #expect(!send(partial))
         #expect(board.changeCount == previous)
         #expect(pastes == 3)
+    }
+
+    @Test @MainActor func focusTiming() async {
+        var stable = FocusStability()
+        let fastStart = ContinuousClock.now
+        let fast = await PostCaptureSender.waitForFocus(frontmost: { true }) {
+            stable.observe(editable: true, same: true)
+        }
+        #expect(fast == .ready)
+        #expect(fastStart.duration(to: .now) >= .milliseconds(95))
+
+        var stability = FocusStability()
+        var count = 0
+        let start = ContinuousClock.now
+        let ready = await PostCaptureSender.waitForFocus(frontmost: { true }) {
+            count += 1
+            // 旧焦点、树暂时不可用、新焦点、再次换元素，最后连续三次一致。
+            return stability.observe(editable: count != 2, same: count > 4)
+        }
+        #expect(ready == .ready)
+        #expect(count == 6)
+        #expect(start.duration(to: .now) >= .milliseconds(150))
+        let fallbackStart = ContinuousClock.now
+        let fallback = await PostCaptureSender.waitForFocus(frontmost: { true }, sample: { false })
+        #expect(fallback == .timeout)
+        #expect(fallbackStart.duration(to: .now) >= .milliseconds(350))
+        var front = true
+        let lost = await PostCaptureSender.waitForFocus(frontmost: { front }) {
+            front = false
+            return true
+        }
+        #expect(lost == .left)
+    }
+
+    @Test @MainActor func queuedPastes() async {
+        var order: [Int] = []
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let first = Task { @MainActor in
+            await PostCaptureSender.enqueue {
+                order.append(1)
+                signal.finish()
+                try? await Task.sleep(for: .milliseconds(30))
+                order.append(2)
+            }
+        }
+        for await _ in started {}
+        await PostCaptureSender.enqueue { order.append(3) }
+        await first.value
+        #expect(order == [1, 2, 3])
+    }
+
+    @Test @MainActor func referenceOrderAndSendMetrics() async throws {
+        let rootURL = temporaryRootURL()
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let store = AppshotStore(rootURL: rootURL)
+        let recorder = AppshotCaptureMetricsRecorder(requestID: "sample", coldStart: false)
+        recorder.mark("hotkey received")
+        let record = try store.save(
+            target: FrontmostAppTarget(name: "Safari", bundleID: "com.apple.Safari", pid: 42),
+            output: CaptureOutput(text: "button Open", metadata: metadata()), metricsRecorder: recorder
+        )
+        let board = NSPasteboard(name: .init("test-\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        let image = try #require(NSImage(data: tinyPNGData()))
+        var order: [String] = []
+        await PostCaptureSender.pasteReference(record: record, screenshot: image, pasteboard: board, paste: {
+            order.append(board.string(forType: .string) ?? (board.canReadObject(forClasses: [NSImage.self], options: nil) ? "image" : "missing"))
+        }, restore: { order.append("restore") })
+        #expect(order == ["image", PostCaptureSender.referenceLine(for: record), "restore"])
+        var checks = 0
+        let posted = PostCaptureSender.pasteAttachments([record.appshotTextURL], to: board, frontmost: {
+            checks += 1
+            return checks == 1
+        }, paste: { order.append("unexpected"); return true })
+        #expect(!posted)
+        #expect(order.count == 3)
+        let now = Date()
+        try store.appendSendMetrics(for: record, events: [("target frontmost", now), ("attachments ready", now.addingTimeInterval(-0.01))])
+        let phases = try store.captureMetrics(for: record).phases
+        #expect(phases.first?.name == "hotkey received")
+        #expect(phases.suffix(2).map(\.name) == ["attachments ready", "target frontmost"])
     }
 
     @Test func `Save persists metrics when recorder is supplied`() throws {
